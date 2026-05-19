@@ -1,0 +1,278 @@
+openapi: "3.0.3"
+info:
+  title: 工厂能源管理系统 - 认证接口
+  version: "1.0.0"
+  description: 认证与授权相关接口，包含登录和当前用户信息查询。
+
+servers:
+  - url: /api
+    description: API 基础路径
+
+paths:
+  /auth/login:
+    post:
+      summary: 用户登录
+      description: 使用用户名和密码登录，返回 JWT token。
+      operationId: login
+      tags:
+        - 认证
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - username
+                - password
+              properties:
+                username:
+                  type: string
+                  description: 用户名
+                  example: admin
+                password:
+                  type: string
+                  description: 密码（明文传输，服务端 bcrypt 校验）
+                  example: "Admin@123"
+            example:
+              username: admin
+              password: "Admin@123"
+      responses:
+        "200":
+          description: 登录成功，返回 JWT token 和用户基本信息
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/LoginResult"
+              example:
+                code: 0
+                data:
+                  token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoic3VwZXJfYWRtaW4iLCJleHAiOjE3NDY3NzQ0MDB9.xxxx
+                  user:
+                    id: 1
+                    username: admin
+                    real_name: 系统管理员
+                    role: super_admin
+                    factory_id: null
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: 用户名或密码不能为空
+        "401":
+          description: 认证失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              examples:
+                invalid_credentials:
+                  summary: 用户名或密码错误
+                  value:
+                    code: 4001
+                    data: null
+                    message: 用户名或密码错误
+                disabled_account:
+                  summary: 账户已禁用
+                  value:
+                    code: 4001
+                    data: null
+                    message: 账户已被禁用，请联系管理员
+
+  /auth/me:
+    get:
+      summary: 获取当前用户信息
+      description: 获取当前登录用户的详细信息。需要 Bearer token 认证。
+      operationId: getCurrentUser
+      tags:
+        - 认证
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: 成功返回当前用户信息
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/UserInfo"
+              example:
+                code: 0
+                data:
+                  id: 1
+                  username: admin
+                  real_name: 系统管理员
+                  role: super_admin
+                  factory_id: null
+                  email: admin@factory.com
+                  phone: "13800138000"
+                  is_active: true
+                  created_at: "2026-01-01T00:00:00Z"
+                  permissions:
+                    - factory:read
+                    - factory:write
+                    - workshop:read
+                    - workshop:write
+                    - section:read
+                    - section:write
+                    - meter:read
+                    - meter:write
+                    - point:read
+                    - point:write
+                    - telemetry:read
+                    - dashboard:read
+                    - user:manage
+                    - role:manage
+                message: success
+        "401":
+          description: 未登录或 token 无效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4004
+                data: null
+                message: 未登录或 token 已过期
+        "403":
+          description: 无权限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4003
+                data: null
+                message: 无权限访问
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "在请求头中传入 JWT token，格式：Authorization: Bearer &lt;token&gt;"
+
+  schemas:
+    ApiResponse:
+      type: object
+      description: 统一响应格式
+      properties:
+        code:
+          type: integer
+          description: 状态码（0 成功，非 0 表示错误）
+          example: 0
+        data:
+          description: 响应数据，可为任意类型或 null
+          nullable: true
+        message:
+          type: string
+          description: 提示信息
+          example: success
+      required:
+        - code
+        - data
+        - message
+
+    LoginResult:
+      type: object
+      description: 登录成功返回数据
+      properties:
+        token:
+          type: string
+          description: JWT token，后续请求在 Authorization 头中携带
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.xxxx
+        user:
+          $ref: "#/components/schemas/UserInfo"
+      required:
+        - token
+        - user
+
+    UserInfo:
+      type: object
+      description: 用户基本信息
+      properties:
+        id:
+          type: integer
+          description: 用户 ID
+          example: 1
+        username:
+          type: string
+          description: 用户名
+          example: admin
+        real_name:
+          type: string
+          description: 真实姓名
+          example: 系统管理员
+        role:
+          type: string
+          description: 角色
+          enum:
+            - super_admin
+            - energy_admin
+            - workshop_head
+            - guest
+          example: super_admin
+        factory_id:
+          type: integer
+          description: 管辖工厂 ID（车间主任绑定的工厂），null 表示全厂
+          nullable: true
+          example: null
+        email:
+          type: string
+          description: 邮箱
+          example: admin@factory.com
+        phone:
+          type: string
+          description: 手机号
+          example: "13800138000"
+        is_active:
+          type: boolean
+          description: 是否启用
+          example: true
+        created_at:
+          type: string
+          format: date-time
+          description: 创建时间
+          example: "2026-01-01T00:00:00Z"
+        permissions:
+          type: array
+          description: 权限列表
+          items:
+            type: string
+          example:
+            - factory:read
+            - factory:write
+            - workshop:read
+            - workshop:write
+            - section:read
+            - section:write
+            - meter:read
+            - meter:write
+            - point:read
+            - point:write
+            - telemetry:read
+            - dashboard:read
+            - user:manage
+            - role:manage
+      required:
+        - id
+        - username
+        - real_name
+        - role
+        - is_active

@@ -1,0 +1,557 @@
+openapi: "3.0.3"
+info:
+  title: 工厂能源管理系统 - OPC DA 接口
+  version: "1.0.0"
+  description: |
+    OPC DA 服务器扫描、拓扑浏览、标签列举与实时读值接口。
+
+    ## 架构说明
+    后端主进程为 64-bit Python，OPC DA COM 组件只能在 32-bit 进程中运行，
+    因此通过子进程调 32-bit Python 桥接脚本 `_opc_bridge.py` 完成实际操作。
+    配置项 `opc32_python_path` 指定 32-bit Python 解释器路径。
+
+    ## 依赖
+    - Windows OPC DA COM 基础设施（OPCEnum、OpcServer）
+    - Matrikon OPC Automation 组件（Matrikon.OPC.Automation.1）
+    - 32-bit Python + pywin32 + pywintypes
+
+    ## 错误码
+    | 错误码 | 说明 |
+    |--------|------|
+    | 0      | 成功 |
+    | 1      | 桥接脚本执行失败 |
+    | 4003   | 无权限 |
+    | 4004   | 未登录或 token 已过期 |
+
+servers:
+  - url: /api/opc
+    description: OPC API 基础路径
+
+paths:
+  # ============================================================
+  # 服务器扫描
+  # ============================================================
+  /servers:
+    get:
+      summary: 扫描本地 OPC DA 服务器
+      description: |
+        枚举当前 Windows 系统上已安装的 OPC DA 服务器。
+        优先通过 OPCEnum COM 服务获取，失败时回退到注册表扫描。
+      operationId: listOpcServers
+      tags:
+        - OPC
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: 成功返回 OPC 服务器列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/OpcServer"
+              example:
+                code: 0
+                data:
+                  - prog_id: GEFanuc.GES.OPCServer.1
+                    description: GE Fanuc GES OPC Server
+                  - prog_id: Matrikon.OPC.Simulation.1
+                    description: Matrikon OPC Simulation Server
+                  - prog_id: Kepware.KEPServerEX.V6
+                    description: KEPServerEx 6 OPC DA Server
+                message: success
+        "403":
+          description: 无权限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4003
+                data: null
+                message: 无权限访问
+
+  # ============================================================
+  # 拓扑浏览
+  # ============================================================
+  /servers/{prog_id}/topology:
+    get:
+      summary: 浏览 OPC 服务器拓扑
+      description: |
+        浏览指定 OPC 服务器的两层拓扑结构（设备 → PLC），
+        每个 PLC 节点包含其下点位数量统计和采样标签（最多 5 个）。
+      operationId: getOpcTopology
+      tags:
+        - OPC
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: prog_id
+          in: path
+          required: true
+          description: OPC 服务器 ProgID
+          schema:
+            type: string
+          example: GEFanuc.GES.OPCServer.1
+      responses:
+        "200":
+          description: 成功返回拓扑结构
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/OpcTopology"
+              example:
+                code: 0
+                data:
+                  server: GEFanuc.GES.OPCServer.1
+                  version: "2.4.1"
+                  devices:
+                    - name: Boil
+                      plcs:
+                        - name: "1"
+                          point_count: 45
+                          sample_tags:
+                            - Boil.1.FN2210.Motor_run
+                            - Boil.1.FN2210.PV
+                            - Boil.1.FN2210.SV
+                            - Boil.1.FN2210.Alarm
+                            - Boil.1.FN2210.Mode
+                        - name: "2"
+                          point_count: 38
+                          sample_tags:
+                            - Boil.2.FN2210.Motor_run
+                            - Boil.2.FN2210.PV
+                    - name: Device2
+                      plcs: []
+                message: success
+        "500":
+          description: 桥接脚本执行失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              examples:
+                com_error:
+                  summary: COM 连接失败
+                  value:
+                    code: 1
+                    data: null
+                    message: "无法连接到 OPC 服务器: (-2147221164, '类未注册', ...)"
+                script_error:
+                  summary: 桥接脚本错误
+                  value:
+                    code: 1
+                    data: null
+                    message: "OPC 桥接脚本执行失败: ..."
+        "504":
+          description: 桥接脚本执行超时
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 1
+                data: null
+                message: OPC 桥接脚本执行超时 (90s)
+
+  # ============================================================
+  # 标签列表
+  # ============================================================
+  /servers/{prog_id}/devices/{device_path}/tags:
+    get:
+      summary: 浏览设备路径下的所有标签
+      description: |
+        浏览指定 OPC 服务器中某设备路径下的所有叶子标签。
+        device_path 采用点号分隔的层级路径，如 `Boil.1` 表示设备 Boil 下的 PLC 1。
+      operationId: getOpcTags
+      tags:
+        - OPC
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: prog_id
+          in: path
+          required: true
+          description: OPC 服务器 ProgID
+          schema:
+            type: string
+          example: GEFanuc.GES.OPCServer.1
+        - name: device_path
+          in: path
+          required: true
+          description: 点号分隔的层级路径
+          schema:
+            type: string
+          example: Boil.1
+      responses:
+        "200":
+          description: 成功返回标签列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/OpcTagList"
+              example:
+                code: 0
+                data:
+                  device: Boil.1
+                  point_count: 45
+                  tags:
+                    - Boil.1.FN2210.Motor_run
+                    - Boil.1.FN2210.PV
+                    - Boil.1.FN2210.SV
+                    - Boil.1.FN2210.Alarm
+                    - Boil.1.FN2210.Mode
+                message: success
+        "500":
+          description: 桥接脚本执行失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 1
+                data: null
+                message: "OPC 桥接脚本执行失败: ..."
+        "504":
+          description: 桥接脚本执行超时
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 1
+                data: null
+                message: OPC 桥接脚本执行超时 (90s)
+
+  # ============================================================
+  # 读取标签值
+  # ============================================================
+  /servers/{prog_id}/read-tags:
+    post:
+      summary: 批量读取 OPC 标签实时值
+      description: |
+        从设备批量读取指定标签列表的实时值、质量和时间戳。
+        **注意**：此接口为同步读值，大批量标签可能导致超时（90s）。
+        建议单次请求标签数不超过 100 个。
+      operationId: readOpcTags
+      tags:
+        - OPC
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: prog_id
+          in: path
+          required: true
+          description: OPC 服务器 ProgID
+          schema:
+            type: string
+          example: GEFanuc.GES.OPCServer.1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tags
+              properties:
+                tags:
+                  type: array
+                  description: 要读取的标签路径列表
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+                  example:
+                    - Boil.1.FN2210.Motor_run
+                    - Boil.1.FN2210.PV
+                    - Boil.1.FN2210.SV
+              example:
+                tags:
+                  - Boil.1.FN2210.Motor_run
+                  - Boil.1.FN2210.PV
+                  - Boil.1.FN2210.SV
+            example:
+              tags:
+                - Boil.1.FN2210.Motor_run
+                - Boil.1.FN2210.PV
+                - Boil.1.FN2210.SV
+      responses:
+        "200":
+          description: 成功返回标签值列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/OpcReadResult"
+              example:
+                code: 0
+                data:
+                  server: GEFanuc.GES.OPCServer.1
+                  values:
+                    - tag: Boil.1.FN2210.Motor_run
+                      value: 1
+                      quality: Good
+                      timestamp: "2026-05-10T14:30:00.500000"
+                    - tag: Boil.1.FN2210.PV
+                      value: 156.8
+                      quality: Good
+                      timestamp: "2026-05-10T14:30:00.500000"
+                    - tag: Boil.1.FN2210.SV
+                      value: null
+                      quality: Bad
+                      timestamp: "2026-05-10T14:30:00.500000"
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: tags 不能为空
+        "500":
+          description: 桥接脚本执行失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              examples:
+                com_error:
+                  summary: COM 连接失败
+                  value:
+                    code: 1
+                    data: null
+                    message: "无法连接到 OPC 服务器: (-2147221164, '类未注册', ...)"
+        "504":
+          description: 桥接脚本执行超时
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 1
+                data: null
+                message: OPC 桥接脚本执行超时 (90s)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "在请求头中传入 JWT token，格式：Authorization: Bearer <token>"
+
+  schemas:
+    # ----------------------------------------------------------
+    # 统一响应格式
+    # ----------------------------------------------------------
+    ApiResponse:
+      type: object
+      description: 统一响应格式
+      properties:
+        code:
+          type: integer
+          description: 状态码（0 成功，非 0 表示错误）
+          example: 0
+        data:
+          description: 响应数据，可为任意类型或 null
+          nullable: true
+        message:
+          type: string
+          description: 提示信息
+          example: success
+      required:
+        - code
+        - data
+        - message
+
+    # ----------------------------------------------------------
+    # OPC 服务器
+    # ----------------------------------------------------------
+    OpcServer:
+      type: object
+      description: OPC DA 服务器基本信息
+      properties:
+        prog_id:
+          type: string
+          description: COM ProgID，用于连接和浏览
+          example: GEFanuc.GES.OPCServer.1
+        description:
+          type: string
+          description: 服务器描述（来自注册表）
+          example: GE Fanuc GES OPC Server
+      required:
+        - prog_id
+        - description
+
+    # ----------------------------------------------------------
+    # 拓扑
+    # ----------------------------------------------------------
+    OpcTopology:
+      type: object
+      description: OPC 服务器完整拓扑
+      properties:
+        server:
+          type: string
+          description: OPC 服务器 ProgID
+          example: GEFanuc.GES.OPCServer.1
+        version:
+          type: string
+          description: OPC 服务器版本号
+          example: "2.4.1"
+        devices:
+          type: array
+          description: 设备列表
+          items:
+            $ref: "#/components/schemas/OpcDevice"
+      required:
+        - server
+        - version
+        - devices
+
+    OpcDevice:
+      type: object
+      description: OPC 设备节点
+      properties:
+        name:
+          type: string
+          description: 设备名称
+          example: Boil
+        plcs:
+          type: array
+          description: 该设备下的 PLC 列表
+          items:
+            $ref: "#/components/schemas/OpcPlc"
+      required:
+        - name
+        - plcs
+
+    OpcPlc:
+      type: object
+      description: OPC PLC 节点
+      properties:
+        name:
+          type: string
+          description: PLC 名称
+          example: "1"
+        point_count:
+          type: integer
+          description: 该 PLC 下的标签总数
+          example: 45
+        sample_tags:
+          type: array
+          description: 采样标签（最多 5 个）
+          items:
+            type: string
+          example:
+            - Boil.1.FN2210.Motor_run
+            - Boil.1.FN2210.PV
+      required:
+        - name
+        - point_count
+        - sample_tags
+
+    # ----------------------------------------------------------
+    # 标签列表
+    # ----------------------------------------------------------
+    OpcTagList:
+      type: object
+      description: 设备路径下的标签列表
+      properties:
+        device:
+          type: string
+          description: 设备路径
+          example: Boil.1
+        point_count:
+          type: integer
+          description: 标签总数
+          example: 45
+        tags:
+          type: array
+          description: 标签路径列表
+          items:
+            type: string
+          example:
+            - Boil.1.FN2210.Motor_run
+            - Boil.1.FN2210.PV
+      required:
+        - device
+        - point_count
+        - tags
+
+    # ----------------------------------------------------------
+    # 读值结果
+    # ----------------------------------------------------------
+    OpcReadResult:
+      type: object
+      description: 标签实时值读取结果
+      properties:
+        server:
+          type: string
+          description: OPC 服务器 ProgID
+          example: GEFanuc.GES.OPCServer.1
+        values:
+          type: array
+          description: 标签值列表
+          items:
+            $ref: "#/components/schemas/OpcTagValue"
+      required:
+        - server
+        - values
+
+    OpcTagValue:
+      type: object
+      description: 单个标签的实时值信息
+      properties:
+        tag:
+          type: string
+          description: 标签路径
+          example: Boil.1.FN2210.Motor_run
+        value:
+          description: 标签当前值（类型由 OPC 服务器决定，通常为数字、布尔或字符串）
+          nullable: true
+          example: 1
+        quality:
+          type: string
+          description: 质量标识
+          enum:
+            - Good
+            - Bad
+            - Uncertain
+          example: Good
+        quality_raw:
+          type: integer
+          description: 原始质量码
+          example: 192
+        timestamp:
+          type: string
+          description: OPC 时间戳
+          example: "2026-05-10T14:30:00.500000"
+      required:
+        - tag
+        - value
+        - quality
+        - timestamp

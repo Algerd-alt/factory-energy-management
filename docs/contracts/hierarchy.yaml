@@ -1,0 +1,1805 @@
+openapi: "3.0.3"
+info:
+  title: 工厂能源管理系统 - 组织架构接口
+  version: "1.0.0"
+  description: |
+    组织架构管理接口，包含工厂、车间、工段、电表的完整 CRUD 操作。
+
+    ## 层级关系
+    工厂（Factory）→ 车间（Workshop）→ 工段（Section）→ 电表（Meter）
+
+    ## 编码规则
+    - 车间编号：自动生成，格式 WS-{序号}（如 WS-001）
+    - 工段编号：自动生成，格式 SEC-{序号}（如 SEC-001）
+    - 电表编号：手工输入
+
+    ## 错误码
+    | 错误码 | 说明 |
+    |--------|------|
+    | 0      | 成功 |
+    | 4001   | 业务错误（如存在子节点无法删除）|
+    | 4002   | 参数错误（请求参数校验失败）|
+    | 4003   | 无权限 |
+    | 4004   | 未登录或 token 已过期 |
+    | 4005   | 资源不存在 |
+
+servers:
+  - url: /api
+    description: API 基础路径
+
+paths:
+  # ============================================================
+  # 工厂
+  # ============================================================
+  /factories:
+    get:
+      summary: 工厂列表
+      description: 获取所有工厂列表，支持分页和搜索。
+      operationId: listFactories
+      tags:
+        - 工厂
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: keyword
+          in: query
+          description: 搜索关键词（按名称模糊匹配）
+          schema:
+            type: string
+          example: 冲压
+        - name: page
+          in: query
+          description: 页码，从 1 开始
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          example: 1
+        - name: page_size
+          in: query
+          description: 每页条数
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          example: 20
+      responses:
+        "200":
+          description: 成功返回工厂列表（分页）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Factory"
+                          total:
+                            type: integer
+                            description: 总记录数
+                            example: 5
+                          page:
+                            type: integer
+                            description: 当前页码
+                            example: 1
+                          page_size:
+                            type: integer
+                            description: 每页条数
+                            example: 20
+              example:
+                code: 0
+                data:
+                  items:
+                    - id: 1
+                      name: 一号工厂
+                      address: 上海市浦东新区XX路100号
+                      remarks: 主要生产A系列产品
+                      workshop_count: 3
+                      created_at: "2026-01-15T08:00:00Z"
+                      updated_at: "2026-03-20T10:30:00Z"
+                    - id: 2
+                      name: 二号工厂
+                      address: 上海市嘉定区YY路200号
+                      remarks: 主要生产B系列产品
+                      workshop_count: 2
+                      created_at: "2026-02-01T09:00:00Z"
+                      updated_at: "2026-03-15T14:00:00Z"
+                  total: 2
+                  page: 1
+                  page_size: 20
+                message: success
+
+    post:
+      summary: 创建工厂
+      description: 创建一个新的工厂。
+      operationId: createFactory
+      tags:
+        - 工厂
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  description: 工厂名称
+                  maxLength: 100
+                  example: 三号工厂
+                address:
+                  type: string
+                  description: 工厂地址
+                  maxLength: 200
+                  example: 广州市天河区ZZ路50号
+                remarks:
+                  type: string
+                  description: 备注说明
+                  maxLength: 500
+                  example: 新建工厂，预计2026年6月投产
+            example:
+              name: 三号工厂
+              address: 广州市天河区ZZ路50号
+              remarks: 新建工厂，预计2026年6月投产
+      responses:
+        "200":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Factory"
+              example:
+                code: 0
+                data:
+                  id: 3
+                  name: 三号工厂
+                  address: 广州市天河区ZZ路50号
+                  remarks: 新建工厂，预计2026年6月投产
+                  workshop_count: 0
+                  created_at: "2026-05-08T12:00:00Z"
+                  updated_at: "2026-05-08T12:00:00Z"
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: 工厂名称不能为空
+        "403":
+          description: 无权限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4003
+                data: null
+                message: 无权限创建工厂
+
+  /factories/{id}:
+    put:
+      summary: 编辑工厂
+      description: 编辑指定工厂的信息。
+      operationId: updateFactory
+      tags:
+        - 工厂
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 工厂 ID
+          schema:
+            type: integer
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 工厂名称
+                  maxLength: 100
+                  example: 一号工厂（南区）
+                address:
+                  type: string
+                  description: 工厂地址
+                  maxLength: 200
+                  example: 上海市浦东新区XX路100号（南区）
+                remarks:
+                  type: string
+                  description: 备注说明
+                  maxLength: 500
+                  example: 已扩建南区厂房
+            example:
+              name: 一号工厂（南区）
+              address: 上海市浦东新区XX路100号（南区）
+              remarks: 已扩建南区厂房
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Factory"
+              example:
+                code: 0
+                data:
+                  id: 1
+                  name: 一号工厂（南区）
+                  address: 上海市浦东新区XX路100号（南区）
+                  remarks: 已扩建南区厂房
+                  workshop_count: 3
+                  created_at: "2026-01-15T08:00:00Z"
+                  updated_at: "2026-05-08T12:30:00Z"
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: 工厂名称不能为空
+        "404":
+          description: 工厂不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 工厂不存在
+
+    delete:
+      summary: 删除工厂
+      description: |
+        删除指定工厂。
+        如果工厂下存在车间，则删除失败并返回错误码 4001。
+      operationId: deleteFactory
+      tags:
+        - 工厂
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 工厂 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 0
+                data: null
+                message: success
+        "400":
+          description: 存在子车间，无法删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              examples:
+                has_children:
+                  summary: 存在子节点
+                  value:
+                    code: 4001
+                    data: null
+                    message: 存在子车间，无法删除
+        "404":
+          description: 工厂不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 工厂不存在
+
+  # ============================================================
+  # 工厂下的车间列表
+  # ============================================================
+  /factories/{id}/workshops:
+    get:
+      summary: 获取工厂下的车间列表
+      description: 根据工厂 ID 获取其下属的所有车间列表。
+      operationId: listWorkshopsByFactory
+      tags:
+        - 车间
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 工厂 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 成功返回车间列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Workshop"
+              example:
+                code: 0
+                data:
+                  - id: 1
+                    factory_id: 1
+                    name: 冲压车间
+                    code: WS-001
+                    area: 1200.50
+                    remarks: 主要负责钣金冲压
+                    section_count: 2
+                    created_at: "2026-01-20T08:00:00Z"
+                    updated_at: "2026-03-10T09:00:00Z"
+                  - id: 2
+                    factory_id: 1
+                    name: 焊接车间
+                    code: WS-002
+                    area: 800.00
+                    remarks: 自动化焊接线
+                    section_count: 3
+                    created_at: "2026-01-20T08:30:00Z"
+                    updated_at: "2026-03-10T09:00:00Z"
+                  - id: 3
+                    factory_id: 1
+                    name: 总装车间
+                    code: WS-003
+                    area: 2000.00
+                    remarks: null
+                    section_count: 1
+                    created_at: "2026-02-01T09:00:00Z"
+                    updated_at: "2026-02-01T09:00:00Z"
+                message: success
+        "404":
+          description: 工厂不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 工厂不存在
+
+  # ============================================================
+  # 车间
+  # ============================================================
+  /workshops:
+    post:
+      summary: 创建车间
+      description: |
+        在指定工厂下创建一个新车间。
+        车间编号（code）自动生成，格式 WS-{序号}（如 WS-004）。
+      operationId: createWorkshop
+      tags:
+        - 车间
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - factory_id
+                - name
+              properties:
+                factory_id:
+                  type: integer
+                  description: 所属工厂 ID
+                  example: 1
+                name:
+                  type: string
+                  description: 车间名称
+                  maxLength: 100
+                  example: 涂装车间
+                area:
+                  type: number
+                  format: float
+                  description: 车间面积（平方米）
+                  example: 1500.00
+                remarks:
+                  type: string
+                  description: 备注说明
+                  maxLength: 500
+                  example: 无尘涂装线
+            example:
+              factory_id: 1
+              name: 涂装车间
+              area: 1500.00
+              remarks: 无尘涂装线
+      responses:
+        "200":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Workshop"
+              example:
+                code: 0
+                data:
+                  id: 4
+                  factory_id: 1
+                  name: 涂装车间
+                  code: WS-004
+                  area: 1500.00
+                  remarks: 无尘涂装线
+                  section_count: 0
+                  created_at: "2026-05-08T13:00:00Z"
+                  updated_at: "2026-05-08T13:00:00Z"
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: 工厂 ID 不能为空
+        "404":
+          description: 工厂不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 所属工厂不存在
+
+  /workshops/{id}:
+    put:
+      summary: 编辑车间
+      description: 编辑指定车间信息。车间编号（code）不可修改。
+      operationId: updateWorkshop
+      tags:
+        - 车间
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 车间 ID
+          schema:
+            type: integer
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 车间名称
+                  maxLength: 100
+                  example: 冲压一车间
+                area:
+                  type: number
+                  format: float
+                  description: 车间面积（平方米）
+                  example: 1300.00
+                remarks:
+                  type: string
+                  description: 备注说明
+                  maxLength: 500
+                  example: 搬迁至新厂房
+            example:
+              name: 冲压一车间
+              area: 1300.00
+              remarks: 搬迁至新厂房
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Workshop"
+              example:
+                code: 0
+                data:
+                  id: 1
+                  factory_id: 1
+                  name: 冲压一车间
+                  code: WS-001
+                  area: 1300.00
+                  remarks: 搬迁至新厂房
+                  section_count: 2
+                  created_at: "2026-01-20T08:00:00Z"
+                  updated_at: "2026-05-08T13:15:00Z"
+                message: success
+        "404":
+          description: 车间不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 车间不存在
+
+    delete:
+      summary: 删除车间
+      description: |
+        删除指定车间。
+        如果车间下存在工段，则删除失败并返回错误码 4001。
+      operationId: deleteWorkshop
+      tags:
+        - 车间
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 车间 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 0
+                data: null
+                message: success
+        "400":
+          description: 存在子工段，无法删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4001
+                data: null
+                message: 存在子工段，无法删除
+        "404":
+          description: 车间不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 车间不存在
+
+  # ============================================================
+  # 车间下的工段列表
+  # ============================================================
+  /workshops/{id}/sections:
+    get:
+      summary: 获取车间下的工段列表
+      description: 根据车间 ID 获取其下属的所有工段列表。
+      operationId: listSectionsByWorkshop
+      tags:
+        - 工段
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 车间 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 成功返回工段列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Section"
+              example:
+                code: 0
+                data:
+                  - id: 1
+                    workshop_id: 1
+                    name: 冲压线A
+                    code: SEC-001
+                    remarks: 一号冲压线
+                    meter_count: 3
+                    created_at: "2026-01-25T08:00:00Z"
+                    updated_at: "2026-03-05T09:00:00Z"
+                  - id: 2
+                    workshop_id: 1
+                    name: 冲压线B
+                    code: SEC-002
+                    remarks: 二号冲压线
+                    meter_count: 2
+                    created_at: "2026-01-25T08:10:00Z"
+                    updated_at: "2026-03-05T09:00:00Z"
+                message: success
+        "404":
+          description: 车间不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 车间不存在
+
+  # ============================================================
+  # 工段
+  # ============================================================
+  /sections:
+    post:
+      summary: 创建工段
+      description: |
+        在指定车间下创建一个新工段。
+        工段编号（code）自动生成，格式 SEC-{序号}（如 SEC-003）。
+      operationId: createSection
+      tags:
+        - 工段
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - workshop_id
+                - name
+              properties:
+                workshop_id:
+                  type: integer
+                  description: 所属车间 ID
+                  example: 1
+                name:
+                  type: string
+                  description: 工段名称
+                  maxLength: 100
+                  example: 冲压线C
+                remarks:
+                  type: string
+                  description: 备注说明
+                  maxLength: 500
+                  example: 新建冲压线
+            example:
+              workshop_id: 1
+              name: 冲压线C
+              remarks: 新建冲压线
+      responses:
+        "200":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Section"
+              example:
+                code: 0
+                data:
+                  id: 3
+                  workshop_id: 1
+                  name: 冲压线C
+                  code: SEC-003
+                  remarks: 新建冲压线
+                  meter_count: 0
+                  created_at: "2026-05-08T14:00:00Z"
+                  updated_at: "2026-05-08T14:00:00Z"
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: 车间 ID 不能为空
+        "404":
+          description: 车间不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 所属车间不存在
+
+  /sections/{id}:
+    put:
+      summary: 编辑工段
+      description: 编辑指定工段信息。工段编号（code）不可修改。
+      operationId: updateSection
+      tags:
+        - 工段
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 工段 ID
+          schema:
+            type: integer
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 工段名称
+                  maxLength: 100
+                  example: 冲压线A（改造后）
+                remarks:
+                  type: string
+                  description: 备注说明
+                  maxLength: 500
+                  example: 已完成自动化改造
+            example:
+              name: 冲压线A（改造后）
+              remarks: 已完成自动化改造
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Section"
+              example:
+                code: 0
+                data:
+                  id: 1
+                  workshop_id: 1
+                  name: 冲压线A（改造后）
+                  code: SEC-001
+                  remarks: 已完成自动化改造
+                  meter_count: 3
+                  created_at: "2026-01-25T08:00:00Z"
+                  updated_at: "2026-05-08T14:10:00Z"
+                message: success
+        "404":
+          description: 工段不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 工段不存在
+
+    delete:
+      summary: 删除工段
+      description: |
+        删除指定工段。
+        如果工段下存在电表，则删除失败并返回错误码 4001。
+      operationId: deleteSection
+      tags:
+        - 工段
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 工段 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 0
+                data: null
+                message: success
+        "400":
+          description: 存在子电表，无法删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4001
+                data: null
+                message: 存在子电表，无法删除
+        "404":
+          description: 工段不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 工段不存在
+
+  # ============================================================
+  # 工段下的电表列表
+  # ============================================================
+  /sections/{id}/meters:
+    get:
+      summary: 获取工段下的电表列表
+      description: 根据工段 ID 获取其下属的所有电表列表。
+      operationId: listMetersBySection
+      tags:
+        - 电表
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 工段 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 成功返回电表列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Meter"
+              example:
+                code: 0
+                data:
+                  - id: 1
+                    section_id: 1
+                    name: 冲压线A总电表
+                    code: MT-001
+                    model: DTZ-666
+                    protocol: modbus_tcp
+                    connection_config:
+                      ip: 192.168.1.100
+                      port: 502
+                      slave_id: 1
+                    rated_voltage: 380
+                    rated_current: 200
+                    install_location: 配电室A-01
+                    status: online
+                    point_count: 8
+                    created_at: "2026-02-01T08:00:00Z"
+                    updated_at: "2026-04-10T09:00:00Z"
+                  - id: 2
+                    section_id: 1
+                    name: 冲压线A辅机电表
+                    code: MT-002
+                    model: DTZ-666
+                    protocol: modbus_tcp
+                    connection_config:
+                      ip: 192.168.1.101
+                      port: 502
+                      slave_id: 2
+                    rated_voltage: 380
+                    rated_current: 100
+                    install_location: 配电室A-02
+                    status: online
+                    point_count: 6
+                    created_at: "2026-02-01T08:05:00Z"
+                    updated_at: "2026-04-10T09:00:00Z"
+                  - id: 3
+                    section_id: 1
+                    name: 冲压线A照明电表
+                    code: MT-003
+                    model: DDSU-888
+                    protocol: modbus_tcp
+                    connection_config:
+                      ip: 192.168.1.102
+                      port: 502
+                      slave_id: 3
+                    rated_voltage: 220
+                    rated_current: 50
+                    install_location: 照明配电箱A
+                    status: offline
+                    point_count: 4
+                    created_at: "2026-02-05T10:00:00Z"
+                    updated_at: "2026-04-12T11:00:00Z"
+                message: success
+        "404":
+          description: 工段不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 工段不存在
+
+  # ============================================================
+  # 电表
+  # ============================================================
+  /meters:
+    post:
+      summary: 创建电表
+      description: 在指定工段下创建一个新电表。
+      operationId: createMeter
+      tags:
+        - 电表
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - section_id
+                - name
+                - code
+                - model
+                - protocol
+                - connection_config
+              properties:
+                section_id:
+                  type: integer
+                  description: 所属工段 ID
+                  example: 1
+                name:
+                  type: string
+                  description: 电表名称
+                  maxLength: 100
+                  example: 冲压线C总电表
+                code:
+                  type: string
+                  description: 电表编号
+                  maxLength: 50
+                  example: MT-004
+                model:
+                  type: string
+                  description: 电表型号
+                  maxLength: 100
+                  example: DTZ-666
+                protocol:
+                  type: string
+                  description: 通信协议
+                  enum:
+                    - modbus_tcp
+                    - opc_da
+                  example: modbus_tcp
+                connection_config:
+                  type: object
+                  description: |
+                    连接配置（JSON 对象），根据 protocol 不同，结构不同：
+                    - modbus_tcp: { ip, port, slave_id }
+                    - opc_da: { server_url, prog_id, channel_name, device_name }
+                  oneOf:
+                    - title: Modbus TCP 配置
+                      type: object
+                      properties:
+                        ip:
+                          type: string
+                          description: IP 地址
+                          example: 192.168.1.110
+                        port:
+                          type: integer
+                          description: 端口号（默认 502）
+                          default: 502
+                          example: 502
+                        slave_id:
+                          type: integer
+                          description: 从站地址
+                          example: 1
+                      required:
+                        - ip
+                        - port
+                        - slave_id
+                    - title: OPC DA 配置
+                      type: object
+                      properties:
+                        server_url:
+                          type: string
+                          description: OPC 服务器地址
+                          example: opc.tcp://192.168.1.200:4840
+                        prog_id:
+                          type: string
+                          description: ProgID
+                          example: Kepware.KEPServerEX.V6
+                        channel_name:
+                          type: string
+                          description: 通道名
+                          example: Channel1
+                        device_name:
+                          type: string
+                          description: 设备名
+                          example: PLC-001
+                      required:
+                        - server_url
+                        - prog_id
+                rated_voltage:
+                  type: number
+                  format: float
+                  description: 额定电压（V）
+                  example: 380.0
+                rated_current:
+                  type: number
+                  format: float
+                  description: 额定电流（A）
+                  example: 200.0
+                install_location:
+                  type: string
+                  description: 安装位置
+                  maxLength: 200
+                  example: 配电室C-01
+                status:
+                  type: string
+                  description: 电表状态
+                  enum:
+                    - online
+                    - offline
+                    - fault
+                  default: offline
+                  example: offline
+            example:
+              section_id: 1
+              name: 冲压线C总电表
+              code: MT-004
+              model: DTZ-666
+              protocol: modbus_tcp
+              connection_config:
+                ip: 192.168.1.110
+                port: 502
+                slave_id: 1
+              rated_voltage: 380.0
+              rated_current: 200.0
+              install_location: 配电室C-01
+              status: offline
+      responses:
+        "200":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Meter"
+              example:
+                code: 0
+                data:
+                  id: 4
+                  section_id: 1
+                  name: 冲压线C总电表
+                  code: MT-004
+                  model: DTZ-666
+                  protocol: modbus_tcp
+                  connection_config:
+                    ip: 192.168.1.110
+                    port: 502
+                    slave_id: 1
+                  rated_voltage: 380.0
+                  rated_current: 200.0
+                  install_location: 配电室C-01
+                  status: offline
+                  point_count: 0
+                  created_at: "2026-05-08T15:00:00Z"
+                  updated_at: "2026-05-08T15:00:00Z"
+                message: success
+        "400":
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4002
+                data: null
+                message: 电表编号已存在
+        "404":
+          description: 工段不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 所属工段不存在
+
+  /meters/{id}:
+    put:
+      summary: 编辑电表
+      description: 编辑指定电表信息。
+      operationId: updateMeter
+      tags:
+        - 电表
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 电表 ID
+          schema:
+            type: integer
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 电表名称
+                  maxLength: 100
+                  example: 冲压线A总电表（更换）
+                code:
+                  type: string
+                  description: 电表编号
+                  maxLength: 50
+                  example: MT-001
+                model:
+                  type: string
+                  description: 电表型号
+                  maxLength: 100
+                  example: DTZ-888
+                protocol:
+                  type: string
+                  description: 通信协议
+                  enum:
+                    - modbus_tcp
+                    - opc_da
+                  example: modbus_tcp
+                connection_config:
+                  type: object
+                  description: 连接配置（JSON 对象）
+                  example:
+                    ip: 192.168.1.100
+                    port: 502
+                    slave_id: 1
+                rated_voltage:
+                  type: number
+                  format: float
+                  description: 额定电压（V）
+                  example: 380.0
+                rated_current:
+                  type: number
+                  format: float
+                  description: 额定电流（A）
+                  example: 200.0
+                install_location:
+                  type: string
+                  description: 安装位置
+                  maxLength: 200
+                  example: 配电室A-01（更换后）
+                status:
+                  type: string
+                  description: 电表状态
+                  enum:
+                    - online
+                    - offline
+                    - fault
+                  example: online
+            example:
+              name: 冲压线A总电表（更换）
+              model: DTZ-888
+              connection_config:
+                ip: 192.168.1.100
+                port: 502
+                slave_id: 1
+              rated_voltage: 380.0
+              rated_current: 200.0
+              install_location: 配电室A-01（更换后）
+              status: online
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Meter"
+              example:
+                code: 0
+                data:
+                  id: 1
+                  section_id: 1
+                  name: 冲压线A总电表（更换）
+                  code: MT-001
+                  model: DTZ-888
+                  protocol: modbus_tcp
+                  connection_config:
+                    ip: 192.168.1.100
+                    port: 502
+                    slave_id: 1
+                  rated_voltage: 380.0
+                  rated_current: 200.0
+                  install_location: 配电室A-01（更换后）
+                  status: online
+                  point_count: 8
+                  created_at: "2026-02-01T08:00:00Z"
+                  updated_at: "2026-05-08T15:30:00Z"
+                message: success
+        "404":
+          description: 电表不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 电表不存在
+
+    delete:
+      summary: 删除电表
+      description: |
+        删除指定电表。
+        如果电表下存在采集点位，则删除失败并返回错误码 4001。
+      operationId: deleteMeter
+      tags:
+        - 电表
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 电表 ID
+          schema:
+            type: integer
+          example: 1
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 0
+                data: null
+                message: success
+        "400":
+          description: 存在子点位，无法删除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4001
+                data: null
+                message: 存在子采集点位，无法删除
+        "404":
+          description: 电表不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4005
+                data: null
+                message: 电表不存在
+
+  # ============================================================
+  # 完整树结构
+  # ============================================================
+  /hierarchy/tree:
+    get:
+      summary: 获取完整组织架构树
+      description: |
+        返回嵌套的工厂→车间→工段→电表完整树结构，用于前端左侧树渲染。
+        每个节点包含 id、name、type、children 等字段。
+      operationId: getHierarchyTree
+      tags:
+        - 组织架构
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: 成功返回完整树结构
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        description: 工厂节点列表（树的根节点）
+                        items:
+                          $ref: "#/components/schemas/TreeNode"
+              example:
+                code: 0
+                data:
+                  - id: 1
+                    name: 一号工厂
+                    type: factory
+                    children:
+                      - id: 1
+                        name: 冲压车间
+                        code: WS-001
+                        type: workshop
+                        children:
+                          - id: 1
+                            name: 冲压线A
+                            code: SEC-001
+                            type: section
+                            children:
+                              - id: 1
+                                name: 冲压线A总电表
+                                code: MT-001
+                                type: meter
+                                status: online
+                                children: []
+                              - id: 2
+                                name: 冲压线A辅机电表
+                                code: MT-002
+                                type: meter
+                                status: online
+                                children: []
+                          - id: 2
+                            name: 冲压线B
+                            code: SEC-002
+                            type: section
+                            children:
+                              - id: 3
+                                name: 冲压线B总电表
+                                code: MT-003
+                                type: meter
+                                status: offline
+                                children: []
+                      - id: 2
+                        name: 焊接车间
+                        code: WS-002
+                        type: workshop
+                        children:
+                          - id: 3
+                            name: 焊接线A
+                            code: SEC-003
+                            type: section
+                            children: []
+                  - id: 2
+                    name: 二号工厂
+                    type: factory
+                    children: []
+                message: success
+        "403":
+          description: 无权限
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+              example:
+                code: 4003
+                data: null
+                message: 无权限查看组织架构
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "在请求头中传入 JWT token，格式：Authorization: Bearer &lt;token&gt;"
+
+  schemas:
+    # ----------------------------------------------------------
+    # 统一响应格式
+    # ----------------------------------------------------------
+    ApiResponse:
+      type: object
+      description: 统一响应格式
+      properties:
+        code:
+          type: integer
+          description: 状态码（0 成功，非 0 表示错误）
+          example: 0
+        data:
+          description: 响应数据，可为任意类型或 null
+          nullable: true
+        message:
+          type: string
+          description: 提示信息
+          example: success
+      required:
+        - code
+        - data
+        - message
+
+    # ----------------------------------------------------------
+    # 工厂
+    # ----------------------------------------------------------
+    Factory:
+      type: object
+      description: 工厂实体
+      properties:
+        id:
+          type: integer
+          description: 工厂 ID
+          example: 1
+        name:
+          type: string
+          description: 工厂名称
+          example: 一号工厂
+        address:
+          type: string
+          nullable: true
+          description: 工厂地址
+          example: 上海市浦东新区XX路100号
+        remarks:
+          type: string
+          nullable: true
+          description: 备注说明
+          example: 主要生产A系列产品
+        workshop_count:
+          type: integer
+          description: 下属车间数量
+          example: 3
+        created_at:
+          type: string
+          format: date-time
+          description: 创建时间
+          example: "2026-01-15T08:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: 更新时间
+          example: "2026-03-20T10:30:00Z"
+      required:
+        - id
+        - name
+        - workshop_count
+        - created_at
+        - updated_at
+
+    # ----------------------------------------------------------
+    # 车间
+    # ----------------------------------------------------------
+    Workshop:
+      type: object
+      description: 车间实体
+      properties:
+        id:
+          type: integer
+          description: 车间 ID
+          example: 1
+        factory_id:
+          type: integer
+          description: 所属工厂 ID
+          example: 1
+        name:
+          type: string
+          description: 车间名称
+          example: 冲压车间
+        code:
+          type: string
+          description: 车间编号（自动生成，格式 WS-{序号}）
+          example: WS-001
+        area:
+          type: number
+          format: float
+          nullable: true
+          description: 车间面积（平方米）
+          example: 1200.50
+        remarks:
+          type: string
+          nullable: true
+          description: 备注说明
+          example: 主要负责钣金冲压
+        section_count:
+          type: integer
+          description: 下属工段数量
+          example: 2
+        created_at:
+          type: string
+          format: date-time
+          description: 创建时间
+          example: "2026-01-20T08:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: 更新时间
+          example: "2026-03-10T09:00:00Z"
+      required:
+        - id
+        - factory_id
+        - name
+        - code
+        - section_count
+        - created_at
+        - updated_at
+
+    # ----------------------------------------------------------
+    # 工段
+    # ----------------------------------------------------------
+    Section:
+      type: object
+      description: 工段实体
+      properties:
+        id:
+          type: integer
+          description: 工段 ID
+          example: 1
+        workshop_id:
+          type: integer
+          description: 所属车间 ID
+          example: 1
+        name:
+          type: string
+          description: 工段名称
+          example: 冲压线A
+        code:
+          type: string
+          description: 工段编号（自动生成，格式 SEC-{序号}）
+          example: SEC-001
+        remarks:
+          type: string
+          nullable: true
+          description: 备注说明
+          example: 一号冲压线
+        meter_count:
+          type: integer
+          description: 下属电表数量
+          example: 3
+        created_at:
+          type: string
+          format: date-time
+          description: 创建时间
+          example: "2026-01-25T08:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: 更新时间
+          example: "2026-03-05T09:00:00Z"
+      required:
+        - id
+        - workshop_id
+        - name
+        - code
+        - meter_count
+        - created_at
+        - updated_at
+
+    # ----------------------------------------------------------
+    # 电表
+    # ----------------------------------------------------------
+    Meter:
+      type: object
+      description: 电表实体
+      properties:
+        id:
+          type: integer
+          description: 电表 ID
+          example: 1
+        section_id:
+          type: integer
+          description: 所属工段 ID
+          example: 1
+        name:
+          type: string
+          description: 电表名称
+          example: 冲压线A总电表
+        code:
+          type: string
+          description: 电表编号
+          example: MT-001
+        model:
+          type: string
+          description: 电表型号
+          example: DTZ-666
+        protocol:
+          type: string
+          description: 通信协议
+          enum:
+            - modbus_tcp
+            - opc_da
+          example: modbus_tcp
+        connection_config:
+          type: object
+          description: 连接配置（JSON 对象）
+          example:
+            ip: 192.168.1.100
+            port: 502
+            slave_id: 1
+        rated_voltage:
+          type: number
+          format: float
+          nullable: true
+          description: 额定电压（V）
+          example: 380.0
+        rated_current:
+          type: number
+          format: float
+          nullable: true
+          description: 额定电流（A）
+          example: 200.0
+        install_location:
+          type: string
+          nullable: true
+          description: 安装位置
+          example: 配电室A-01
+        status:
+          type: string
+          description: 电表状态
+          enum:
+            - online
+            - offline
+            - fault
+          example: online
+        point_count:
+          type: integer
+          description: 下属采集点位数量
+          example: 8
+        created_at:
+          type: string
+          format: date-time
+          description: 创建时间
+          example: "2026-02-01T08:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: 更新时间
+          example: "2026-04-10T09:00:00Z"
+      required:
+        - id
+        - section_id
+        - name
+        - code
+        - model
+        - protocol
+        - connection_config
+        - status
+        - point_count
+        - created_at
+        - updated_at
+
+    # ----------------------------------------------------------
+    # 树节点（用于 /hierarchy/tree）
+    # ----------------------------------------------------------
+    TreeNode:
+      type: object
+      description: 组织架构树节点
+      properties:
+        id:
+          type: integer
+          description: 节点对应实体的 ID
+          example: 1
+        name:
+          type: string
+          description: 节点名称
+          example: 一号工厂
+        code:
+          type: string
+          description: 编号（工厂级无此字段，车间/工段/电表级有）
+          example: WS-001
+        type:
+          type: string
+          description: 节点类型
+          enum:
+            - factory
+            - workshop
+            - section
+            - meter
+          example: factory
+        status:
+          type: string
+          description: 电表状态（仅 type=meter 时有此字段）
+          enum:
+            - online
+            - offline
+            - fault
+          example: online
+        children:
+          type: array
+          description: 子节点列表
+          items:
+            $ref: "#/components/schemas/TreeNode"
+      required:
+        - id
+        - name
+        - type
+        - children
